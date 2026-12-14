@@ -1,0 +1,181 @@
+"use strict";
+const $ = s => document.querySelector(s);
+const el = (tag, props = {}, ...h) => { const e = Object.assign(document.createElement(tag), props); e.append(...h); return e; };
+const DURACIONES = [30, 45, 60, 75, 90];
+let P = null, ocupado = false, urlVideo = "";
+
+// proyectos en el propio iPhone (IndexedDB)
+const base = new Promise((ok, mal) => { const r = indexedDB.open("estudio", 1); r.onupgradeneeded = () => r.result.createObjectStore("p", { keyPath: "id" }); r.onsuccess = () => ok(r.result); r.onerror = () => mal(r.error); });
+const tx = async (modo, f) => { const db = await base; return new Promise((ok, mal) => { const t = db.transaction("p", modo), r = f(t.objectStore("p")); t.oncomplete = () => ok(r.result); t.onerror = t.onabort = () => mal(t.error); }); };
+const guardar = () => tx("readwrite", s => s.put(P)).catch(() => msg("No pude guardar el proyecto: poco espacio en el iPhone."));
+
+const msg = t => { $("#msg").textContent = t || ""; $("#msg").hidden = !t; };
+function ver(id) {
+  document.querySelectorAll("section").forEach(s => s.hidden = s.id !== id); msg("");
+  $("#volver").hidden = id === "inicio" || id === "progreso"; $("#config").hidden = id === "progreso"; scrollTo(0, 0);
+}
+async function inicio() {
+  ver("inicio");
+  const todos = (await tx("readonly", s => s.getAll())).sort((a, b) => b.creado - a.creado);
+  for (const [id, lista, vacio] of [["#terminados", todos.filter(p => p.video), "Todavía no hay videos terminados."], ["#borradores", todos.filter(p => !p.video), "No hay proyectos en proceso."]]) {
+    const c = $(id); c.textContent = "";
+    if (!lista.length) c.append(el("p", { className: "suave", textContent: vacio }));
+    for (const p of lista) c.append(el("div", { className: "item" },
+      el("button", { className: "abrir", textContent: p.titulo, onclick: () => { P = p; p.video ? resultado() : paso2(); } }),
+      el("button", { textContent: "Borrar", onclick: async ev => { if (ev.target.textContent === "Borrar") return void (ev.target.textContent = "¿Seguro?"); await tx("readwrite", s => s.delete(p.id)); inicio(); } })));
+  }
+}
+function chips(caja, opciones, valor, alElegir) {
+  caja.textContent = "";
+  for (const [k, t] of opciones) caja.append(el("button", { textContent: t, className: String(k) === String(valor) ? "chip on" : "chip",
+    onclick: () => { alElegir(k); chips(caja, opciones, k, alElegir); } }));
+}
+function nuevo() {
+  P = { id: Date.now().toString(36), creado: Date.now(), titulo: "Sin título", guion: "", dur: 60, voz: "daniela", estilo: "documental", musica: "auto", ritmo: 1, tono: 1, escenas: [] };
+  paso1();
+}
+function paso1() {
+  ver("p1");
+  chips($("#duraciones"), DURACIONES.map(d => [d, d + " s"]), P.dur, d => { P.dur = d; $("#otra").value = d; });
+  $("#otra").value = P.dur;
+}
+function avisar() {
+  P.guion = $("#guion").value;
+  const a = $("#avisos"); a.textContent = "";
+  if (P.guion.trim()) a.append(el("p", { textContent: `${P.guion.trim().split(/\s+/).length} palabras · unos ${Math.round(Motor.estimar(P.guion))} s` }),
+    ...Motor.sugerencias(P.guion, P.dur).map(t => el("p", { className: "aviso", textContent: t })));
+}
+function paso2() { ver("p2"); $("#guion").value = P.guion; avisar(); }
+function paso3() {
+  ver("p3");
+  chips($("#voces"), Object.entries(Motor.VOCES).map(([k, v]) => [k, v[0]]), P.voz, v => P.voz = v);
+  chips($("#estilos"), Object.entries(Motor.ESTILOS).map(([k, v]) => [k, v[0]]), P.estilo, v => P.estilo = v);
+  chips($("#musicas"), Object.entries(Motor.MUSICAS), P.musica, v => P.musica = v);
+  chips($("#ritmos"), [[0.9, "Calmo"], [1, "Normal"], [1.12, "Rápido"]], P.ritmo, v => P.ritmo = +v);
+  chips($("#tonos"), [[0.94, "Grave"], [1, "Normal"], [1.06, "Agudo"]], P.tono, v => P.tono = +v);
+  $("#aviso3").textContent = Motor.sugerencias(P.guion, P.dur).filter(t => t.startsWith("Tu guion")).join(" ");
+}
+function actualizarEscenas() {
+  const firma = P.guion.trim();
+  if (P.firma === firma && P.escenas.length) return;
+  const viejas = new Map(P.escenas.map(e => [e.texto, e]));
+  const a = Motor.analizar(firma);
+  P.escenas = a.escenas.map(e => viejas.get(e.texto) || e); P.temas = a.temas; P.firma = firma;
+  P.titulo = firma.split(/\s+/).slice(0, 7).join(" ");
+}
+const progreso = (pct, texto) => { $("#barra").value = pct; $("#estado").textContent = texto; };
+
+// junta las fotos que faltan, sin repetir
+async function fotos(escena, cuantas, usadas, cache) {
+  escena.fotos = escena.fotos.slice(0, Math.max(cuantas, 1));
+  for (const q of escena.busquedas) {
+    if (escena.fotos.length >= cuantas) break;
+    if (!cache.has(q)) cache.set(q, await Motor.buscar(q));
+    for (const f of cache.get(q)) {
+      if (escena.fotos.length >= cuantas) break;
+      if (usadas.has(f.id)) continue;
+      usadas.add(f.id);
+      try { await Motor.imagen(f.url); escena.fotos.push(f); } catch {}
+    }
+  }
+}
+async function generar() {
+  if (ocupado) return;
+  if (!P.guion.trim()) return paso2();
+  ocupado = true;
+  const AC = window.AudioContext || window.webkitAudioContext, ac = new AC(); ac.resume(); // iOS: debe nacer del toque
+  const vivo = ac.createOscillator(), mudo = ac.createGain(); mudo.gain.value = 0; vivo.connect(mudo).connect(ac.destination); vivo.start();
+  let despierto; navigator.wakeLock?.request("screen").then(w => despierto = w, () => {});
+  try {
+    actualizarEscenas(); ver("progreso"); await guardar();
+    const voces = [], escenas = []; let ini = 0;
+    // ajuste leve del ritmo para acercarse a la duración elegida
+    const velocidad = P.ritmo * Math.max(0.92, Math.min(1.1, Motor.estimar(P.guion) / P.dur));
+    for (const [i, e] of P.escenas.entries()) {
+      progreso(5 + 45 * i / P.escenas.length, `Creando voz ${i + 1} de ${P.escenas.length}`);
+      const clave = [e.texto, P.voz, velocidad.toFixed(3), P.tono].join("|");
+      if (e.audio?.clave !== clave) {
+        const v = await Motor.voz(e.texto, P.voz, velocidad / P.tono, t => progreso($("#barra").value, t));
+        let a = 0, b = v.datos.length;
+        while (a < b && Math.abs(v.datos[a]) < 0.01) a++;
+        while (b > a && Math.abs(v.datos[b - 1]) < 0.01) b--;
+        if (b <= a) throw new Error("La voz salió vacía en la escena " + (i + 1) + ".");
+        e.audio = { clave, hz: v.hz, datos: v.datos.slice(a, b) };
+      }
+      const buf = ac.createBuffer(1, e.audio.datos.length, e.audio.hz); buf.getChannelData(0).set(e.audio.datos); voces.push(buf);
+      const hablado = buf.duration / P.tono, dur = hablado + 0.18;
+      escenas.push({ texto: e.texto, ini, dur, hablado, tono: P.tono }); ini += dur;
+    }
+    const usadas = new Set(P.escenas.flatMap(e => e.fotos.map(f => f.id))), cache = new Map(), tomas = [], sin = [];
+    for (const [i, e] of P.escenas.entries()) {
+      progreso(50 + 30 * i / P.escenas.length, `Buscando fotos ${i + 1} de ${P.escenas.length}`);
+      const s = escenas[i], cuantas = Math.max(1, Math.ceil(s.dur / 3.8));
+      await fotos(e, cuantas, usadas, cache);
+      const imgs = (await Promise.allSettled(e.fotos.map(f => Motor.imagen(f.url)))).flatMap(r => r.value ? [r.value] : []);
+      if (!imgs.length) { if (!tomas.length) { sin.push(i); continue; } imgs.push(tomas.at(-1).img); }
+      for (let k = 0; k < cuantas; k++) tomas.push({ img: imgs[k % imgs.length], ini: s.ini + k * s.dur / cuantas, fin: s.ini + (k + 1) * s.dur / cuantas });
+    }
+    if (!tomas.length) throw new Error("No encontré fotos para este guion. Revisá internet o nombrá el tema con claridad.");
+    if (sin.length) tomas.unshift({ img: tomas[0].img, ini: 0, fin: tomas[0].ini });
+    await guardar();
+    progreso(80, "Preparando música");
+    const tipo = P.musica === "auto" ? Motor.ESTILOS[P.estilo][3] : P.musica;
+    const musica = tipo === "no" ? null : await Motor.musica(tipo, Math.min(ini, 16));
+    const video = await Motor.grabar({ canvas: $("#lienzo"), ac, plan: { escenas, tomas, total: ini }, voces, musica, estilo: P.estilo,
+      avance: x => progreso(80 + 20 * x, `Grabando el video: ${Math.round(x * 100)}%. No salgas de la app.`) });
+    P.video = video; P.segundos = Math.round(ini);
+    await guardar(); resultado();
+  } catch (e) {
+    paso3(); msg(e.message || "No se pudo generar el video. Probá con otra voz o cerrá otras apps.");
+  } finally { despierto?.release(); vivo.stop(); ac.close(); ocupado = false; }
+}
+const archivo = () => new File([P.video], P.video.type.includes("mp4") ? "video.mp4" : "video.webm", { type: P.video.type.split(";")[0] });
+function resultado() {
+  ver("fin");
+  URL.revokeObjectURL(urlVideo); urlVideo = URL.createObjectURL(P.video);
+  $("#video").src = urlVideo; $("#bajar").href = urlVideo; $("#bajar").download = archivo().name;
+  $("#compartir").hidden = !navigator.canShare?.({ files: [archivo()] });
+  $("#info").textContent = `${P.segundos} s · 1080 × 1920`;
+  $("#creditos").textContent = [...new Set(P.escenas.flatMap(e => e.fotos.map(f => f.credito)))].join("\n");
+  const c = $("#escenas"); c.textContent = "";
+  P.escenas.forEach((e, i) => {
+    const cand = el("div", { className: "cand" }), q = el("input", { placeholder: "Buscar otra cosa (opcional)" });
+    c.append(el("details", {}, el("summary", { textContent: `${i + 1}. ${e.texto}` }),
+      el("div", { className: "cand" }, ...e.fotos.map(f => el("img", { src: f.mini, alt: "", loading: "lazy" }))), q,
+      el("button", { textContent: "Cambiar fotos de esta escena", onclick: async () => {
+        cand.textContent = "Buscando…";
+        try {
+          const res = await Motor.buscar(q.value || e.busquedas[0] || e.texto);
+          cand.textContent = res.length ? "Tocá la que quieras usar:" : "Sin resultados.";
+          for (const f of res.slice(0, 12)) cand.append(el("button", { onclick: async () => { e.fotos = [f]; e.busquedas = [...new Set([q.value || e.busquedas[0], ...e.busquedas])].filter(Boolean); await guardar(); msg("Foto cambiada. Tocá «Volver a generar»."); } }, el("img", { src: f.mini, alt: f.credito })));
+        } catch (x) { cand.textContent = x.message; }
+      } }), cand));
+  });
+}
+async function ajustes() {
+  ver("ajustes");
+  const u = await navigator.storage?.estimate?.();
+  $("#espacio").textContent = u ? `Espacio usado: ${Math.round(u.usage / 1e6)} MB` : "";
+}
+window.addEventListener("DOMContentLoaded", () => {
+  $("#crear").onclick = nuevo; $("#volver").onclick = () => ocupado || inicio(); $("#config").onclick = ajustes;
+  $("#otra").onchange = e => { P.dur = Math.max(30, Math.min(90, +e.target.value || 60)); paso1(); };
+  $("#a2").onclick = paso2; $("#a3").onclick = () => { if (P.guion.trim().split(/\s+/).length < 3) return msg("Pegá un guion primero."); paso3(); };
+  $("#guion").oninput = avisar;
+  $("#pegar").onclick = async () => { try { $("#guion").value = await navigator.clipboard.readText(); avisar(); } catch { msg("Mantené apretado el cuadro y tocá Pegar."); } };
+  $("#generar").onclick = generar; $("#regenerar").onclick = generar; $("#cambiar").onclick = paso3; $("#editar").onclick = paso2;
+  $("#compartir").onclick = () => navigator.share({ files: [archivo()] }).catch(e => e.name !== "AbortError" && msg("Usá «Descargar MP4»."));
+  $("#probar").onclick = async () => {
+    const ac = new (window.AudioContext || window.webkitAudioContext)(); ac.resume();
+    try {
+      const v = await Motor.voz("Hola, así suena mi voz.", P.voz, P.ritmo / P.tono, msg);
+      const b = ac.createBuffer(1, v.datos.length, v.hz); b.getChannelData(0).set(v.datos);
+      const n = ac.createBufferSource(); n.buffer = b; n.playbackRate.value = P.tono; n.connect(ac.destination); n.start(); msg("");
+    } catch (e) { msg("La voz falló: " + e.message); }
+  };
+  $("#borrarvoces").onclick = async () => { await caches.delete("voces"); ajustes(); msg("Voces borradas."); };
+  navigator.serviceWorker?.register("sw.js").catch(() => {});
+  navigator.storage?.persist?.();
+  $("#instalar").hidden = !!navigator.standalone;
+  inicio().catch(() => msg("Safari no deja guardar datos. Salí de navegación privada."));
+});

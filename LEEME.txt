@@ -1,0 +1,16 @@
+MI ESTUDIO - instalar gratis desde el iPhone (sin computadora)
+
+1. En Safari creá una cuenta gratis en github.com (no pide tarjeta).
+2. Creá un repositorio nuevo, público, llamado mi-estudio.
+3. En Archivos, tocá el zip para descomprimirlo.
+4. En el repositorio: Add file > Upload files > choose your files > seleccioná TODOS los archivos > Commit changes.
+5. Settings > Pages > Source: Deploy from a branch > main > / (root) > Save.
+6. Esperá unos minutos y abrí https://TU-USUARIO.github.io/mi-estudio/
+7. Compartir > Agregar a inicio.
+
+La primera vez cada voz se descarga (60 a 110 MB): usá Wi-Fi.
+El repositorio público contiene solo el programa; tus guiones y videos quedan en el iPhone.
+
+Usa: Piper (voz, código abierto), Wikimedia Commons y Openverse (fotos), música generada por la app.
+Límites: solo fotos (no clips de video), la sincronía palabra por palabra es aproximada,
+el análisis usa reglas (no un modelo de lenguaje) y no detecta marcas de agua.
