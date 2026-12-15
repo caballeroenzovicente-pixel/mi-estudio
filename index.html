@@ -54,6 +54,7 @@ details{border:1px solid var(--line);border-radius:14px;padding:0 12px 4px;margi
   <button class="main" id="a3">Siguiente</button></section>
 <section id="p3" hidden><h2>Voz</h2><div class="chips" id="voces"></div>
   <h2>Ritmo</h2><div class="chips" id="ritmos"></div><h2>Tono</h2><div class="chips" id="tonos"></div>
+  <h2>Expresividad</h2><div class="chips" id="expresiones"></div>
   <button id="probar">Probar voz</button>
   <h2>Estilo visual</h2><div class="chips" id="estilos"></div><h2>Música</h2><div class="chips" id="musicas"></div>
   <p class="aviso" id="aviso3"></p><button class="main" id="generar">Generar video</button></section>
@@ -66,6 +67,9 @@ details{border:1px solid var(--line);border-radius:14px;padding:0 12px 4px;margi
   <button id="cambiar">Cambiar voz, estilo o música</button><button id="editar">Editar guion</button><button class="main" id="regenerar">Volver a generar</button>
   <details><summary>Créditos de las fotos (copialos al publicar)</summary><p id="creditos"></p></details></section>
 <section id="ajustes" hidden><h2>Ajustes</h2><p class="suave" id="espacio"></p><button id="borrarvoces">Borrar voces descargadas</button>
+  <h2>Pronunciación</h2><p class="suave">Una por línea: palabra=cómo se dice. Ejemplo: Buffett=Báfet. Los subtítulos no cambian.</p>
+  <textarea id="pron" style="height:140px" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+  <p class="suave">Los símbolos $ se leen como:</p><select id="moneda" style="width:100%;min-height:52px"><option value="pesos">pesos</option><option value="dólares">dólares</option></select>
   <p class="suave">Tus proyectos quedan guardados solo en este iPhone. Guardá en Fotos los videos que quieras conservar.</p></section>
 <p id="msg" role="status" hidden></p>
 </main>

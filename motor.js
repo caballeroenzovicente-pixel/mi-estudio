@@ -33,7 +33,7 @@ const TEMAS = [
   ["salud", /\b(salud|medic\w+|hospital\w*|enfermedad\w*)\b/, ["hospital doctors", "doctor with patient"], "hospital|doctor|medical|patient|health"],
   ["educación", /\b(escuelas?|estudi\w+|universidad\w*|aprend\w+|educacion)\b/, ["university students classroom", "person studying books"], "student|school|university|classroom|study"],
   ["autos", /\b(autos?|vehiculos?|automovil\w*)\b/, ["car factory assembly", "cars traffic"], "car|vehicle|automobile", true],
-  ["comercio mundial", /\b(exporta\w*|importa\w*|comercio|barcos?|aduana\w*)\b/, ["container ship port", "cargo containers"], "container|cargo|ship|port"],
+  ["comercio mundial", /\b(exporta\w*|importacion\w*|importad\w+|importador\w*|importar|comercio|barcos?|aduana\w*)\b/, ["container ship port", "cargo containers"], "container|cargo|ship|port"],
   ["guerra", /\bguerras?\b/, ["war history photograph", "soldiers historical"], "war|soldier|army"],
 ];
 const sin = s => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -198,15 +198,195 @@ async function fonemas(texto, idioma) {
   return salida;
 }
 // devuelve {datos: Float32Array, hz}
-Motor.voz = async (texto, id, velocidad, aviso) => {
+Motor.voz = async (texto, id, velocidad, aviso, opc = {}) => {
   const v = await cargarVoz(id, aviso), ids = await fonemas(texto.trim(), "es-419"), inf = v.cfg.inference;
   const feeds = {
     input: new ort.Tensor("int64", ids, [1, ids.length]), input_lengths: new ort.Tensor("int64", [ids.length]),
-    scales: new ort.Tensor("float32", [inf.noise_scale, inf.length_scale / velocidad, inf.noise_w]),
+    scales: new ort.Tensor("float32", [opc.ruido ?? inf.noise_scale, inf.length_scale / velocidad, opc.ruidoW ?? inf.noise_w]),
   };
   if (Object.keys(v.cfg.speaker_id_map || {}).length) feeds.sid = new ort.Tensor("int64", [Motor.VOCES[id][2] || 0]);
   const { output } = await v.sesion.run(feeds);
   return { datos: Float32Array.from(output.data), hz: v.cfg.audio.sample_rate };
+};
+
+// ---------- Narración: pronunciación, plan de entonación y síntesis por frases ----------
+const UNI = ["cero","uno","dos","tres","cuatro","cinco","seis","siete","ocho","nueve","diez","once","doce","trece","catorce","quince","dieciséis","diecisiete","dieciocho","diecinueve","veinte","veintiuno","veintidós","veintitrés","veinticuatro","veinticinco","veintiséis","veintisiete","veintiocho","veintinueve"];
+const DEC = ["","","","treinta","cuarenta","cincuenta","sesenta","setenta","ochenta","noventa"];
+const CEN = ["","ciento","doscientos","trescientos","cuatrocientos","quinientos","seiscientos","setecientos","ochocientos","novecientos"];
+const menosMil = n => {
+  if (n === 100) return "cien";
+  const c = Math.floor(n / 100), r = n % 100, p = [];
+  if (c) p.push(CEN[c]);
+  if (r) p.push(r < 30 ? UNI[r] : DEC[Math.floor(r / 10)] + (r % 10 ? " y " + UNI[r % 10] : ""));
+  return p.join(" ");
+};
+const apoc = t => t.replace(/veintiuno$/, "veintiún").replace(/uno$/, "un");
+const miles = (n, ap) => {
+  const mil = Math.floor(n / 1000), r = n % 1000, p = [];
+  if (mil) p.push(mil === 1 ? "mil" : apoc(menosMil(mil)) + " mil");
+  if (r) p.push(ap ? apoc(menosMil(r)) : menosMil(r));
+  return p.join(" ");
+};
+const aPalabras = n => {
+  if (n === 0) return "cero";
+  const B = Math.floor(n / 1e12), M = Math.floor(n % 1e12 / 1e6), r = n % 1e6, p = [];
+  if (B) p.push(B === 1 ? "un billón" : miles(B, true) + " billones");
+  if (M) p.push(M === 1 ? "un millón" : miles(M, true) + " millones");
+  if (r) p.push(miles(r, false));
+  return p.join(" ");
+};
+const FUNC = new Set("de del y o a en con por para que se es al el la los las un una sobre entre hasta desde como pero no si ya o u e".split(" "));
+const genero = (txt, n, sig) => {
+  if (!/uno$/.test(txt)) return txt;
+  const s = sin(sig);
+  if (!s || FUNC.has(s)) return txt;
+  const fem = /as$/.test(s) || (n === 1 && /a$/.test(s) && !/ma$/.test(s));
+  return txt.replace(/veintiuno$/, fem ? "veintiuna" : "veintiún").replace(/uno$/, fem ? "una" : "un");
+};
+const LETRAS = { A: "a", B: "be", C: "ce", D: "de", E: "e", F: "efe", G: "ge", H: "hache", I: "i", J: "jota", K: "ka", L: "ele", M: "eme", N: "ene", O: "o", P: "pe", Q: "cu", R: "erre", S: "ese", T: "te", U: "u", V: "uve", W: "doble uve", X: "equis", Y: "ye", Z: "zeta" };
+const SIGLAS = new Set(["PBI", "FMI", "BCRA", "CEO", "ETF", "IPC", "DNI", "AFIP", "ARCA", "CNV", "BCE", "OCDE", "PYME"]);
+// cómo se pronuncian nombres que el motor de voz lee mal; se pueden ampliar en Ajustes
+const PRON = { "nvidia": "Enbídia", "apple": "Ápol", "google": "Gúgol", "microsoft": "Máicrosoft", "amazon": "Ámazon", "facebook": "Féisbuk", "netflix": "Néflix",
+  "twitter": "Tuíter", "openai": "Ópen ei ái", "bitcoin": "Bítcoin", "warren buffett": "Uóren Báfet", "berkshire hathaway": "Bérkshaier Jázauei", "elon musk": "Ílon Mask",
+  "wall street": "Uol Strít", "s&p 500": "ese y pe quinientos", "nasdaq": "Násdak", "ee.uu.": "Estados Unidos", "eeuu": "Estados Unidos", "ia": "i a", "fmi": "efe eme i",
+  "pbi": "pe be i", "ceo": "si i ou", "etf": "e te efe", "usd": "dólares", "vs": "versus", "bcra": "be ce erre a", "ipc": "i pe ce" };
+const guardado = k => { try { return localStorage.getItem(k) || ""; } catch { return ""; } };
+const usuario = () => Object.fromEntries(guardado("pron").split("\n").map(l => l.split("=")).filter(p => p.length >= 2 && p[0].trim())
+  .map(p => [p[0].trim().toLowerCase(), p.slice(1).join("=").trim()]));
+const dicc = () => ({ ...PRON, ...usuario() });
+Motor.pron = () => guardado("pron") + "|" + (guardado("moneda") || "pesos");
+Motor.dudosos = guion => [...new Set(entidades(guion))].filter(n => !Object.keys(dicc()).some(k => n.toLowerCase().includes(k))).slice(0, 8);
+
+// texto tal como se dice en voz alta (los subtítulos siguen mostrando el original)
+Motor.normalizar = texto => {
+  let t = " " + texto + " ";
+  const dic = dicc(), claves = Object.keys(dic).sort((a, b) => b.length - a.length).map(k => k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (claves.length) t = t.replace(new RegExp(`(?<![\\p{L}\\d])(${claves.join("|")})(?![\\p{L}\\d])`, "giu"), m => dic[m.toLowerCase()] ?? m);
+  const moneda = guardado("moneda") === "dólares" ? "dólares" : "pesos";
+  t = t.replace(/(US\$|U\$S|u\$s|\$|€)\s?(\d[\d.,]*\d|\d)(\s+(?:mil millones|millones|billones|mil))?/g, (m, s, n, esc) =>
+    `${n}${esc || ""}${/millones|billones/.test(esc || "") ? " de" : ""} ${s === "€" ? "euros" : s === "$" ? moneda : "dólares"}`);
+  t = t.replace(/(\d[\d.,]*)\s?%/g, "$1 por ciento");
+  t = t.replace(/(\d{1,3}(?:\.\d{3})+|\d+)(?:,(\d+)|\.(\d{1,2})(?!\d))?/g, (m, ent, d1, d2, off, s) => {
+    const dec = d1 ?? d2, n = Number(ent.replace(/\./g, ""));
+    if (n >= 1e15) return m;
+    const sig = (s.slice(off + m.length).match(/^\s+(\p{L}+)/u) || [])[1] || "";
+    let r = genero(aPalabras(n), n, dec != null ? "" : sig);
+    if (dec != null) r += " coma " + (dec.length <= 2 && dec[0] !== "0" ? aPalabras(Number(dec)) : [...dec].map(x => UNI[+x]).join(" "));
+    return r;
+  });
+  t = t.replace(/(?<![\p{L}\d])\p{Lu}{2,5}(?![\p{L}\d])/gu, m => (!/[AEIOU]/.test(m) || SIGLAS.has(m)) ? [...m].map(x => LETRAS[x] || x).join(" ") : m);
+  return t.replace(/\s+/g, " ").trim();
+};
+
+const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+// parte por oraciones y, si son largas, por comas; nunca deja menos de 4 palabras sueltas
+const frases = texto => {
+  const res = [];
+  for (const o of texto.split(/(?<=[.!?…])\s+/)) {
+    if (palabras(o).length <= 14) { res.push(o); continue; }
+    let actual = "";
+    for (const trozo of o.split(/(?<=[,;:—–])\s+/)) {
+      if (actual && palabras(actual).length >= 5 && palabras(trozo).length >= 4) { res.push(actual); actual = trozo; }
+      else actual = (actual + " " + trozo).trim();
+    }
+    res.push(actual);
+  }
+  return res.filter(Boolean);
+};
+const SORPRESA = /\b(sorprend\w*|increible\w*|nadie|jamas|record|inesperad\w*|resulta que|de repente|sin embargo|se multiplic\w*|se desplom\w*|se disparo|el doble|la mitad|\d+ veces|nunca|asombr\w*|impresionante\w*|insolit\w*|paradoj\w*)\b/;
+const DATO = /\d|\b(millon\w*|billon\w*|por ciento|porcentaje|cifra)\b/;
+// Decide, antes de generar el audio, cómo se dice cada frase. k = intensidad (0 = voz original sin tratar).
+Motor.narracion = (escenas, k) => {
+  let nf = 0; const onda = [0, .012, -.008, .008, -.012];
+  const plan = escenas.map((e, i) => {
+    const texto = e.texto.trim();
+    if (!k) return [{ texto, pitch: 1, fin: 1, vel: 1, ruido: 0, antes: 0, despues: .18 }];
+    const frs = frases(texto);
+    return frs.map((t, j) => {
+      const s = sin(t), prim = !i && !j, ult = i === escenas.length - 1 && j === frs.length - 1;
+      const d = { p: 0, v: 0, r: 0 }; let fin, antes = 0;
+      if (prim) { d.p += .035; d.v += .04; d.r += .15; }                                   // arranque con energía
+      if (/\?["»”)]*$/.test(t)) { fin = .07; d.p += .012; }                                // pregunta: sube al final
+      else if (/!["»”)]*$/.test(t)) { fin = -.01; d.p += .03; d.v += .02; }
+      else fin = /[.…]["»”)]*$/.test(t) ? -.015 : 0;                                       // afirmación: baja apenas
+      if (SORPRESA.test(s) || /^(pero|y sin embargo)\b/.test(s)) { d.p += .025; d.v += .02; }
+      if (DATO.test(s)) { d.v -= .05; d.p += .012; if (!prim) antes = .16; }               // cifra: más despacio y con pausa antes
+      if (ult) { d.p -= .02; d.v -= .05; d.r -= .2; fin = -.04; }                          // cierre firme
+      if (/^\(.*\)$/.test(t)) { d.p -= .03; d.v += .01; }                                  // aclaración: tono más bajo
+      const o = onda[nf++ % 5]; d.p += o; d.v -= o;                                        // variación mínima contra la monotonía
+      const cierre = t.match(/([.!?…:;,—–])["»”)]*$/)?.[1];
+      const despues = { ".": .3, "?": .34, "!": .3, "…": .42, ":": .3, ";": .2, ",": .14, "—": .16, "–": .16 }[cierre] ?? .08;
+      return { texto: t, pitch: clamp(1 + d.p * k, .93, 1.07), fin: clamp(1 + fin * k, .94, 1.1), vel: clamp(1 + d.v * k, .9, 1.1), ruido: clamp(1 + d.r * k, .7, 1.3), antes, despues };
+    });
+  });
+  plan.at(-1).at(-1).despues = k ? .25 : .18;
+  return plan;
+};
+// Cambia el tono sin tocar la voz en sí: remuestrea con velocidad r0 y la lleva a r1 en el último tramo (desde = dónde empieza)
+Motor.tono = (d, r0, r1, desde) => {
+  if (Math.abs(r0 - 1) < 1e-4 && Math.abs(r1 - 1) < 1e-4) return d;
+  const n = d.length, out = [], g = u => u < desde ? r0 : r0 + (r1 - r0) * (u - desde) / (1 - desde);
+  for (let pos = 0; pos < n - 2; pos += g(pos / n)) {
+    const i = Math.floor(pos), f = pos - i, a = d[Math.max(0, i - 1)], b = d[i], c = d[i + 1], e = d[Math.min(n - 1, i + 2)];
+    out.push(b + 0.5 * f * (c - a + f * (2 * a - 5 * b + 4 * c - e + f * (3 * (b - c) + e - a))));
+  }
+  return Float32Array.from(out);
+};
+// Genera la narración de una escena frase por frase. Devuelve audio y el instante de cada frase para sincronizar subtítulos e imágenes.
+Motor.narrar = async (chunks, id, vel, tono, pausas, aviso) => {
+  const v = await cargarVoz(id, aviso), base = v.cfg.inference.noise_scale, hz = v.cfg.audio.sample_rate;
+  const trozos = [], marcas = []; let t = 0, pausa = 0.06;
+  const silencio = seg => { const n = Math.round(seg * hz); if (n > 0) { trozos.push(new Float32Array(n)); t += n / hz; } };
+  for (const c of chunks) {
+    silencio(pausa + c.antes * pausas);
+    const nw = palabras(c.texto).length;
+    if (!/[\p{L}\d]/u.test(c.texto)) { marcas.push({ n: nw, ini: t, fin: t }); pausa = c.despues * pausas; continue; }
+    const r0 = tono * c.pitch, r1 = r0 * c.fin, media = r0 * 0.55 + (r0 + r1) / 2 * 0.45;
+    const crudo = await Motor.voz(Motor.normalizar(c.texto), id, vel * c.vel / media, aviso, { ruido: c.ruido ? base * c.ruido : undefined });
+    let d = Motor.tono(crudo.datos, r0, r1, 0.55), a = 0, b = d.length;
+    while (a < b && Math.abs(d[a]) < 0.01) a++;
+    while (b > a && Math.abs(d[b - 1]) < 0.01) b--;
+    if (b - a < hz * 0.05) throw new Error("La voz salió vacía en una frase: «" + c.texto.slice(0, 40) + "».");
+    d = d.slice(Math.max(0, a - Math.round(hz * 0.02)), Math.min(d.length, b + Math.round(hz * 0.03)));
+    let suma = 0, cuenta = 0, pico = 0;                                                     // volumen parejo entre frases y entre voces
+    for (let j = 0; j < d.length; j++) { const y = Math.abs(d[j]); if (y > pico) pico = y; if (y > 0.01) { suma += y * y; cuenta++; } }
+    const ganancia = Math.min(3, 0.1 / Math.sqrt(suma / (cuenta || 1)), 0.97 / (pico || 1)), f = Math.max(1, Math.round(hz * 0.005));
+    for (let j = 0; j < d.length; j++) d[j] *= ganancia * Math.min(1, j / f, (d.length - 1 - j) / f);
+    marcas.push({ n: nw, ini: t, fin: t + d.length / hz }); trozos.push(d); t += d.length / hz;
+    pausa = c.despues * pausas;
+  }
+  silencio(pausa);
+  const datos = new Float32Array(trozos.reduce((s, x) => s + x.length, 0)); let o = 0;
+  for (const x of trozos) { datos.set(x, o); o += x.length; }
+  return { datos, hz, marcas };
+};
+// segundos (dentro de la escena) en que empieza la palabra número `palabra`
+Motor.instante = (e, palabra) => {
+  if (!e.marcas) return e.hablado * Motor.fraccion(e.texto, palabra);
+  const ws = palabras(e.texto); let off = 0;
+  for (const [i, m] of e.marcas.entries()) {
+    if (palabra < off + m.n || i === e.marcas.length - 1) {
+      const p = pesos(ws.slice(off, off + m.n)), tot = p.reduce((a, b) => a + b, 0) || 1, ant = p.slice(0, Math.max(0, palabra - off)).reduce((a, b) => a + b, 0);
+      return m.ini + (m.fin - m.ini) * ant / tot;
+    }
+    off += m.n;
+  }
+  return 0;
+};
+// palabra que se está diciendo en el instante t de la escena
+Motor.palabraEn = (e, t) => {
+  const ws = palabras(e.texto); let off = 0;
+  for (const m of e.marcas) {
+    if (t < m.ini) return Math.max(0, off - 1);
+    if (t <= m.fin) {
+      const p = pesos(ws.slice(off, off + m.n)), tot = p.reduce((a, b) => a + b, 0) || 1;
+      let x = (m.fin > m.ini ? (t - m.ini) / (m.fin - m.ini) : 0) * tot * 0.999, k = 0;
+      while (k < m.n - 1 && x >= p[k]) x -= p[k++];
+      return off + k;
+    }
+    off += m.n;
+  }
+  return Math.max(0, ws.length - 1);
 };
 
 // ---------- Fotos: Wikimedia Commons y Openverse (sin clave) ----------
@@ -276,8 +456,9 @@ function foto(g, img, p, n, alfa, dx) {
 }
 function subtitulo(g, escena, t, color) {
   const ws = palabras(escena.texto), ps = pesos(ws), total = ps.reduce((a, b) => a + b, 0);
-  let x = Math.max(0, Math.min(0.999, t / escena.hablado)) * total, k = 0;
-  while (k < ws.length - 1 && x >= ps[k]) x -= ps[k++];
+  let k = 0;
+  if (escena.marcas) k = Motor.palabraEn(escena, t);   // tiempos reales de cada frase, con sus pausas
+  else { let x = Math.max(0, Math.min(0.999, t / escena.hablado)) * total; while (k < ws.length - 1 && x >= ps[k]) x -= ps[k++]; }
   const ini = k - k % 3, grupo = ws.slice(ini, ini + 3);
   g.font = "800 84px -apple-system, system-ui, sans-serif"; g.lineJoin = "round"; g.lineWidth = 14; g.strokeStyle = "#0b0b0b"; g.textBaseline = "alphabetic"; g.textAlign = "left";
   const lineas = [[]]; let ancho = 0;

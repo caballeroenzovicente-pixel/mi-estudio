@@ -31,7 +31,7 @@ function chips(caja, opciones, valor, alElegir) {
     onclick: () => { alElegir(k); chips(caja, opciones, k, alElegir); } }));
 }
 function nuevo() {
-  P = { id: Date.now().toString(36), creado: Date.now(), titulo: "Sin título", guion: "", dur: 60, voz: "ald", estilo: "documental", musica: "auto", ritmo: 1, tono: 0.94, escenas: [] };
+  P = { id: Date.now().toString(36), creado: Date.now(), titulo: "Sin título", guion: "", dur: 60, voz: "sharvard", estilo: "documental", musica: "auto", ritmo: 1, tono: 1, expr: 1, escenas: [] };
   paso1();
 }
 function paso1() {
@@ -48,13 +48,16 @@ function avisar() {
 function paso2() { ver("p2"); $("#guion").value = P.guion; avisar(); }
 function paso3() {
   ver("p3");
-  if (!Motor.VOCES[P.voz]) P.voz = "ald";
+  if (!Motor.VOCES[P.voz]) P.voz = "sharvard";
   chips($("#voces"), Object.entries(Motor.VOCES).map(([k, v]) => [k, v[0]]), P.voz, v => P.voz = v);
   chips($("#estilos"), Object.entries(Motor.ESTILOS).map(([k, v]) => [k, v[0]]), P.estilo, v => P.estilo = v);
   chips($("#musicas"), Object.entries(Motor.MUSICAS), P.musica, v => P.musica = v);
   chips($("#ritmos"), [[0.9, "Calmo"], [1, "Normal"], [1.12, "Rápido"]], P.ritmo, v => P.ritmo = +v);
   chips($("#tonos"), [[0.89, "Muy grave"], [0.94, "Grave"], [1, "Normal"], [1.06, "Agudo"]], P.tono, v => P.tono = +v);
-  $("#aviso3").textContent = Motor.sugerencias(P.guion, P.dur).filter(t => t.startsWith("Tu guion")).join(" ");
+  chips($("#expresiones"), [[0, "Original"], [0.6, "Sutil"], [1, "Natural"], [1.5, "Marcada"]], P.expr ?? 1, v => P.expr = +v);
+  const raros = Motor.dudosos(P.guion);
+  $("#aviso3").textContent = [...Motor.sugerencias(P.guion, P.dur).filter(t => t.startsWith("Tu guion")),
+    raros.length ? `Si estos nombres suenan raro, corregí cómo se dicen en Ajustes: ${raros.join(", ")}.` : ""].filter(Boolean).join(" ");
 }
 function actualizarEscenas() {
   const firma = "v2|" + P.guion.trim();
@@ -92,26 +95,22 @@ async function generar() {
     const voces = [], escenas = []; let ini = 0;
     // ajuste leve del ritmo para acercarse a la duración elegida
     const velocidad = (P.vel || 1) * P.ritmo * Math.max(0.92, Math.min(1.1, Motor.estimar(P.guion) / P.dur));
+    const plan = Motor.narracion(P.escenas, P.expr ?? 1), pausas = 1 / (P.vel || 1);
     for (const [i, e] of P.escenas.entries()) {
       progreso(5 + 45 * i / P.escenas.length, `Creando voz ${i + 1} de ${P.escenas.length}`);
-      const clave = [e.texto, P.voz, velocidad.toFixed(3), P.tono].join("|");
-      if (e.audio?.clave !== clave) {
-        const v = await Motor.voz(e.texto, P.voz, velocidad / P.tono, t => progreso($("#barra").value, t));
-        let a = 0, b = v.datos.length;
-        while (a < b && Math.abs(v.datos[a]) < 0.01) a++;
-        while (b > a && Math.abs(v.datos[b - 1]) < 0.01) b--;
-        if (b <= a) throw new Error("La voz salió vacía en la escena " + (i + 1) + ".");
-        e.audio = { clave, hz: v.hz, datos: v.datos.slice(a, b) };
+      const clave = JSON.stringify([plan[i], P.voz, +velocidad.toFixed(3), P.tono, pausas, Motor.pron()]);
+      if (e.audio?.clave !== clave) {  // solo se vuelve a narrar lo que cambió
+        e.audio = { clave, ...await Motor.narrar(plan[i], P.voz, velocidad, P.tono, pausas, t => progreso($("#barra").value, t)) };
       }
       const buf = ac.createBuffer(1, e.audio.datos.length, e.audio.hz); buf.getChannelData(0).set(e.audio.datos); voces.push(buf);
-      const hablado = buf.duration / P.tono, dur = hablado + 0.18 / (P.vel || 1);
-      escenas.push({ texto: e.texto, ini, dur, hablado, tono: P.tono }); ini += dur;
+      const marcas = e.audio.marcas, hablado = marcas.at(-1).fin, dur = buf.duration;
+      escenas.push({ texto: e.texto, ini, dur, hablado, marcas, tono: 1 }); ini += dur;
     }
     const usadas = new Set(P.escenas.flatMap(e => e.partes.flatMap(p => p.fotos.map(f => f.id)))), cache = new Map(), tomas = [], sinFoto = [];
     for (const [i, e] of P.escenas.entries()) {
       progreso(50 + 30 * i / P.escenas.length, `Buscando fotos ${i + 1} de ${P.escenas.length}`);
       const s = escenas[i];
-      const inicios = e.partes.map(p => s.ini + s.hablado * Motor.fraccion(e.texto, p.desde));
+      const inicios = e.partes.map(p => s.ini + Motor.instante(s, p.desde));
       for (const [j, p] of e.partes.entries()) {
         const ini = j ? inicios[j] : s.ini, fin = inicios[j + 1] ?? s.ini + s.dur, cuantas = Math.max(1, Math.ceil((fin - ini) / 3.8));
         await fotos(p, cuantas, usadas, cache);
@@ -198,11 +197,15 @@ window.addEventListener("DOMContentLoaded", () => {
   $("#probar").onclick = async () => {
     const ac = new (window.AudioContext || window.webkitAudioContext)(); ac.resume();
     try {
-      const v = await Motor.voz("Hola, así suena mi voz.", P.voz, P.ritmo / P.tono, msg);
+      const muestra = "¿Sabías que Nvidia vale más de 3 billones de dólares? Hace diez años, nadie lo imaginaba. Y hoy mueve la inteligencia artificial.";
+      const v = await Motor.narrar(Motor.narracion([{ texto: muestra }], P.expr ?? 1)[0], P.voz, P.ritmo, P.tono, 1, msg);
       const b = ac.createBuffer(1, v.datos.length, v.hz); b.getChannelData(0).set(v.datos);
-      const n = ac.createBufferSource(); n.buffer = b; n.playbackRate.value = P.tono; n.connect(Motor.cadena(ac, ac.destination)); n.start(); msg("");
+      const n = ac.createBufferSource(); n.buffer = b; n.connect(Motor.cadena(ac, ac.destination)); n.start(); msg("");
     } catch (e) { msg("La voz falló: " + e.message); }
   };
+  const guardar2 = (k, v) => { try { localStorage.setItem(k, v); } catch {} };
+  try { $("#pron").value = localStorage.getItem("pron") || ""; $("#moneda").value = localStorage.getItem("moneda") || "pesos"; } catch {}
+  $("#pron").onchange = e => guardar2("pron", e.target.value); $("#moneda").onchange = e => guardar2("moneda", e.target.value);
   $("#borrarvoces").onclick = async () => { await caches.delete("voces"); ajustes(); msg("Voces borradas."); };
   navigator.serviceWorker?.register("sw.js").catch(() => {});
   navigator.storage?.persist?.();
