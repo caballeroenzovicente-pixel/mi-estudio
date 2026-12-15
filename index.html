@@ -23,7 +23,7 @@ button,.btn{font-weight:600;cursor:pointer;text-decoration:none;text-align:cente
 button:active{transform:scale(.97)}header button{width:auto;margin:0}
 .main{background:linear-gradient(120deg,var(--a),#6aa8ff);color:#04121a;border:0;font-size:19px}
 input,textarea{width:100%;margin-top:8px}textarea{height:40dvh}
-.chips{display:flex;flex-wrap:wrap;gap:8px}.chip{width:auto;flex:1 1 40%;margin:0}.chip.on{border-color:var(--a);background:#143029}
+.chips{display:flex;flex-wrap:wrap;gap:8px}.chip{width:auto;flex:1 1 40%;margin:0}.tres .chip{flex:1 1 28%}.chip.on{border-color:var(--a);background:#143029}
 .item{display:flex;gap:8px}.item .abrir{text-align:left;min-width:0}.item button+button{width:auto}
 section{animation:entra .25s}@keyframes entra{from{opacity:0}}@media (prefers-reduced-motion:reduce){section{animation:none}}
 progress{width:100%;height:14px;accent-color:var(--a)}
@@ -60,6 +60,7 @@ details{border:1px solid var(--line);border-radius:14px;padding:0 12px 4px;margi
 <section id="progreso" hidden><h2>Generando</h2><progress id="barra" max="100" value="0"></progress><p id="estado" role="status"></p>
   <canvas id="lienzo" width="1080" height="1920"></canvas></section>
 <section id="fin" hidden><h2>Tu video</h2><video id="video" controls playsinline></video><p class="suave" id="info"></p>
+  <h2>Velocidad</h2><div class="chips tres" id="velocidades"></div><p class="suave" id="velactual"></p><button id="exportarvel" hidden></button>
   <button class="main" id="compartir">Guardar en Fotos o compartir</button><a class="btn" id="bajar">Descargar MP4</a>
   <h2>Corregir</h2><div id="escenas"></div>
   <button id="cambiar">Cambiar voz, estilo o música</button><button id="editar">Editar guion</button><button class="main" id="regenerar">Volver a generar</button>

@@ -31,7 +31,7 @@ function chips(caja, opciones, valor, alElegir) {
     onclick: () => { alElegir(k); chips(caja, opciones, k, alElegir); } }));
 }
 function nuevo() {
-  P = { id: Date.now().toString(36), creado: Date.now(), titulo: "Sin título", guion: "", dur: 60, voz: "daniela", estilo: "documental", musica: "auto", ritmo: 1, tono: 1, escenas: [] };
+  P = { id: Date.now().toString(36), creado: Date.now(), titulo: "Sin título", guion: "", dur: 60, voz: "ald", estilo: "documental", musica: "auto", ritmo: 1, tono: 0.94, escenas: [] };
   paso1();
 }
 function paso1() {
@@ -48,34 +48,35 @@ function avisar() {
 function paso2() { ver("p2"); $("#guion").value = P.guion; avisar(); }
 function paso3() {
   ver("p3");
+  if (!Motor.VOCES[P.voz]) P.voz = "ald";
   chips($("#voces"), Object.entries(Motor.VOCES).map(([k, v]) => [k, v[0]]), P.voz, v => P.voz = v);
   chips($("#estilos"), Object.entries(Motor.ESTILOS).map(([k, v]) => [k, v[0]]), P.estilo, v => P.estilo = v);
   chips($("#musicas"), Object.entries(Motor.MUSICAS), P.musica, v => P.musica = v);
   chips($("#ritmos"), [[0.9, "Calmo"], [1, "Normal"], [1.12, "Rápido"]], P.ritmo, v => P.ritmo = +v);
-  chips($("#tonos"), [[0.94, "Grave"], [1, "Normal"], [1.06, "Agudo"]], P.tono, v => P.tono = +v);
+  chips($("#tonos"), [[0.89, "Muy grave"], [0.94, "Grave"], [1, "Normal"], [1.06, "Agudo"]], P.tono, v => P.tono = +v);
   $("#aviso3").textContent = Motor.sugerencias(P.guion, P.dur).filter(t => t.startsWith("Tu guion")).join(" ");
 }
 function actualizarEscenas() {
-  const firma = P.guion.trim();
+  const firma = "v2|" + P.guion.trim();
   if (P.firma === firma && P.escenas.length) return;
   const viejas = new Map(P.escenas.map(e => [e.texto, e]));
-  const a = Motor.analizar(firma);
-  P.escenas = a.escenas.map(e => viejas.get(e.texto) || e); P.temas = a.temas; P.firma = firma;
-  P.titulo = firma.split(/\s+/).slice(0, 7).join(" ");
+  const texto = P.guion.trim(), a = Motor.analizar(texto);
+  P.escenas = a.escenas.map(e => { const v = viejas.get(e.texto); return v?.partes ? v : { ...e, audio: v?.audio }; }); P.temas = a.temas; P.firma = firma;
+  P.titulo = texto.split(/\s+/).slice(0, 7).join(" ");
 }
 const progreso = (pct, texto) => { $("#barra").value = pct; $("#estado").textContent = texto; };
 
-// junta las fotos que faltan, sin repetir
-async function fotos(escena, cuantas, usadas, cache) {
-  escena.fotos = escena.fotos.slice(0, Math.max(cuantas, 1));
-  for (const q of escena.busquedas) {
-    if (escena.fotos.length >= cuantas) break;
-    if (!cache.has(q)) cache.set(q, await Motor.buscar(q));
-    for (const f of cache.get(q)) {
-      if (escena.fotos.length >= cuantas) break;
+// junta fotos que muestren lo que se dice en ese tramo, sin repetir
+async function fotos(parte, cuantas, usadas, cache) {
+  if (parte.fija) return;
+  for (const b of parte.busquedas) {
+    if (parte.fotos.length >= cuantas) break;
+    if (!cache.has(b.q)) cache.set(b.q, await Motor.buscar(b.q));
+    for (const f of Motor.elegir(cache.get(b.q), b)) {
+      if (parte.fotos.length >= cuantas) break;
       if (usadas.has(f.id)) continue;
       usadas.add(f.id);
-      try { await Motor.imagen(f.url); escena.fotos.push(f); } catch {}
+      try { await Motor.imagen(f.url); parte.fotos.push(f); } catch {}
     }
   }
 }
@@ -90,7 +91,7 @@ async function generar() {
     actualizarEscenas(); ver("progreso"); await guardar();
     const voces = [], escenas = []; let ini = 0;
     // ajuste leve del ritmo para acercarse a la duración elegida
-    const velocidad = P.ritmo * Math.max(0.92, Math.min(1.1, Motor.estimar(P.guion) / P.dur));
+    const velocidad = (P.vel || 1) * P.ritmo * Math.max(0.92, Math.min(1.1, Motor.estimar(P.guion) / P.dur));
     for (const [i, e] of P.escenas.entries()) {
       progreso(5 + 45 * i / P.escenas.length, `Creando voz ${i + 1} de ${P.escenas.length}`);
       const clave = [e.texto, P.voz, velocidad.toFixed(3), P.tono].join("|");
@@ -103,20 +104,29 @@ async function generar() {
         e.audio = { clave, hz: v.hz, datos: v.datos.slice(a, b) };
       }
       const buf = ac.createBuffer(1, e.audio.datos.length, e.audio.hz); buf.getChannelData(0).set(e.audio.datos); voces.push(buf);
-      const hablado = buf.duration / P.tono, dur = hablado + 0.18;
+      const hablado = buf.duration / P.tono, dur = hablado + 0.18 / (P.vel || 1);
       escenas.push({ texto: e.texto, ini, dur, hablado, tono: P.tono }); ini += dur;
     }
-    const usadas = new Set(P.escenas.flatMap(e => e.fotos.map(f => f.id))), cache = new Map(), tomas = [], sin = [];
+    const usadas = new Set(P.escenas.flatMap(e => e.partes.flatMap(p => p.fotos.map(f => f.id)))), cache = new Map(), tomas = [], sinFoto = [];
     for (const [i, e] of P.escenas.entries()) {
       progreso(50 + 30 * i / P.escenas.length, `Buscando fotos ${i + 1} de ${P.escenas.length}`);
-      const s = escenas[i], cuantas = Math.max(1, Math.ceil(s.dur / 3.8));
-      await fotos(e, cuantas, usadas, cache);
-      const imgs = (await Promise.allSettled(e.fotos.map(f => Motor.imagen(f.url)))).flatMap(r => r.value ? [r.value] : []);
-      if (!imgs.length) { if (!tomas.length) { sin.push(i); continue; } imgs.push(tomas.at(-1).img); }
-      for (let k = 0; k < cuantas; k++) tomas.push({ img: imgs[k % imgs.length], ini: s.ini + k * s.dur / cuantas, fin: s.ini + (k + 1) * s.dur / cuantas });
+      const s = escenas[i];
+      const inicios = e.partes.map(p => s.ini + s.hablado * Motor.fraccion(e.texto, p.desde));
+      for (const [j, p] of e.partes.entries()) {
+        const ini = j ? inicios[j] : s.ini, fin = inicios[j + 1] ?? s.ini + s.dur, cuantas = Math.max(1, Math.ceil((fin - ini) / 3.8));
+        await fotos(p, cuantas, usadas, cache);
+        const imgs = (await Promise.allSettled(p.fotos.slice(0, cuantas).map(f => Motor.imagen(f.url)))).flatMap(r => r.value ? [r.value] : []);
+        if (!imgs.length) {
+          sinFoto.push(p.rotulo);
+          if (tomas.length) tomas.at(-1).fin = fin; // se mantiene la anterior antes que mostrar algo ajeno
+          continue;
+        }
+        const n = Math.min(cuantas, Math.max(imgs.length, 2)), desde = tomas.length ? ini : 0;
+        for (let k = 0; k < n; k++) tomas.push({ img: imgs[k % imgs.length], rotulo: p.rotulo, ini: desde + k * (fin - desde) / n, fin: desde + (k + 1) * (fin - desde) / n });
+      }
     }
     if (!tomas.length) throw new Error("No encontré fotos para este guion. Revisá internet o nombrá el tema con claridad.");
-    if (sin.length) tomas.unshift({ img: tomas[0].img, ini: 0, fin: tomas[0].ini });
+    P.sinFoto = [...new Set(sinFoto)];
     await guardar();
     progreso(80, "Preparando música");
     const tipo = P.musica === "auto" ? Motor.ESTILOS[P.estilo][3] : P.musica;
@@ -136,21 +146,40 @@ function resultado() {
   $("#video").src = urlVideo; $("#bajar").href = urlVideo; $("#bajar").download = archivo().name;
   $("#compartir").hidden = !navigator.canShare?.({ files: [archivo()] });
   $("#info").textContent = `${P.segundos} s · 1080 × 1920`;
-  $("#creditos").textContent = [...new Set(P.escenas.flatMap(e => e.fotos.map(f => f.credito)))].join("\n");
+  $("#creditos").textContent = [...new Set(P.escenas.flatMap(e => (e.partes || [e]).flatMap(p => (p.fotos || []).map(f => f.credito))))].join("\n");
+  msg(P.sinFoto?.length ? `No encontré foto exacta para: ${P.sinFoto.join(", ")}. Quedó la anterior; podés cambiarla abajo.` : "");
+  velocidad(P.vel || 1);
   const c = $("#escenas"); c.textContent = "";
+  if (P.escenas.some(e => !e.partes)) c.append(el("p", { className: "suave", textContent: "Video de la versión anterior: tocá «Volver a generar» para sincronizar las imágenes." }));
   P.escenas.forEach((e, i) => {
-    const cand = el("div", { className: "cand" }), q = el("input", { placeholder: "Buscar otra cosa (opcional)" });
-    c.append(el("details", {}, el("summary", { textContent: `${i + 1}. ${e.texto}` }),
-      el("div", { className: "cand" }, ...e.fotos.map(f => el("img", { src: f.mini, alt: "", loading: "lazy" }))), q,
-      el("button", { textContent: "Cambiar fotos de esta escena", onclick: async () => {
-        cand.textContent = "Buscando…";
-        try {
-          const res = await Motor.buscar(q.value || e.busquedas[0] || e.texto);
-          cand.textContent = res.length ? "Tocá la que quieras usar:" : "Sin resultados.";
-          for (const f of res.slice(0, 12)) cand.append(el("button", { onclick: async () => { e.fotos = [f]; e.busquedas = [...new Set([q.value || e.busquedas[0], ...e.busquedas])].filter(Boolean); await guardar(); msg("Foto cambiada. Tocá «Volver a generar»."); } }, el("img", { src: f.mini, alt: f.credito })));
-        } catch (x) { cand.textContent = x.message; }
-      } }), cand));
+    const caja = el("details", {}, el("summary", { textContent: `${i + 1}. ${e.texto}` }));
+    (e.partes || []).forEach(p => {
+      const cand = el("div", { className: "cand" }), q = el("input", { placeholder: "Buscar otra cosa (opcional)" });
+      caja.append(el("p", { textContent: `Tema: ${p.rotulo}` }),
+        el("div", { className: "cand" }, ...p.fotos.map(f => el("img", { src: f.mini, alt: "", loading: "lazy" }))), q,
+        el("button", { textContent: "Cambiar esta imagen", onclick: async () => {
+          cand.textContent = "Buscando…";
+          try {
+            const b = p.busquedas[0], res = await Motor.buscar(q.value || b.q), buenas = q.value ? res : Motor.elegir(res, b);
+            cand.textContent = buenas.length ? "Tocá la que quieras usar:" : "Sin resultados. Probá otra búsqueda.";
+            for (const f of buenas.slice(0, 12)) cand.append(el("button", { onclick: async () => { p.fotos = [f]; p.fija = true; await guardar(); msg("Imagen cambiada. Tocá «Volver a generar»."); } }, el("img", { src: f.mini, alt: f.credito })));
+          } catch (x) { cand.textContent = x.message; }
+        } }), cand);
+    });
+    c.append(caja);
   });
+}
+// ---------- 3. velocidad del video terminado ----------
+let elegida = 1;
+function velocidad(v) {
+  elegida = v;
+  const video = $("#video"), rate = v / (P.vel || 1); // relativa al archivo actual
+  video.preservesPitch = video.webkitPreservesPitch = true;
+  video.defaultPlaybackRate = video.playbackRate = rate;
+  chips($("#velocidades"), [0.75, 1, 1.2, 1.5, 1.75, 2].map(x => [x, "x" + String(x).replace(".", ",")]), v, x => velocidad(+x));
+  $("#exportarvel").hidden = v === (P.vel || 1);
+  $("#exportarvel").textContent = `Crear archivo a x${String(v).replace(".", ",")}`;
+  $("#velactual").textContent = `El archivo para descargar está en x${String(P.vel || 1).replace(".", ",")}.`;
 }
 async function ajustes() {
   ver("ajustes");
@@ -163,14 +192,15 @@ window.addEventListener("DOMContentLoaded", () => {
   $("#a2").onclick = paso2; $("#a3").onclick = () => { if (P.guion.trim().split(/\s+/).length < 3) return msg("Pegá un guion primero."); paso3(); };
   $("#guion").oninput = avisar;
   $("#pegar").onclick = async () => { try { $("#guion").value = await navigator.clipboard.readText(); avisar(); } catch { msg("Mantené apretado el cuadro y tocá Pegar."); } };
-  $("#generar").onclick = generar; $("#regenerar").onclick = generar; $("#cambiar").onclick = paso3; $("#editar").onclick = paso2;
+  $("#generar").onclick = generar; $("#exportarvel").onclick = () => { P.vel = elegida; generar(); };
+  $("#video").onloadedmetadata = () => velocidad(elegida); $("#regenerar").onclick = generar; $("#cambiar").onclick = paso3; $("#editar").onclick = paso2;
   $("#compartir").onclick = () => navigator.share({ files: [archivo()] }).catch(e => e.name !== "AbortError" && msg("Usá «Descargar MP4»."));
   $("#probar").onclick = async () => {
     const ac = new (window.AudioContext || window.webkitAudioContext)(); ac.resume();
     try {
       const v = await Motor.voz("Hola, así suena mi voz.", P.voz, P.ritmo / P.tono, msg);
       const b = ac.createBuffer(1, v.datos.length, v.hz); b.getChannelData(0).set(v.datos);
-      const n = ac.createBufferSource(); n.buffer = b; n.playbackRate.value = P.tono; n.connect(ac.destination); n.start(); msg("");
+      const n = ac.createBufferSource(); n.buffer = b; n.playbackRate.value = P.tono; n.connect(Motor.cadena(ac, ac.destination)); n.start(); msg("");
     } catch (e) { msg("La voz falló: " + e.message); }
   };
   $("#borrarvoces").onclick = async () => { await caches.delete("voces"); ajustes(); msg("Voces borradas."); };

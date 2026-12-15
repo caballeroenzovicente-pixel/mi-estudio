@@ -3,19 +3,40 @@
 const Motor = {};
 (() => {
 const PPS = 2.6;
-const CONCEPTOS = [
-  [/banc|cajero|transacci/i, "bank ATM"], [/bolsa|accion|burs[aá]til|mercado|cotiza/i, "stock exchange trading"],
-  [/inflaci|precio|supermercado/i, "supermarket prices"], [/dinero|plata|billete|d[oó]lar|peso/i, "banknotes money"],
-  [/inver/i, "stock market investor"], [/f[aá]brica|industria|producci/i, "factory production line"],
-  [/chip|procesador|semiconductor|gpu/i, "microchip processor"], [/inteligencia artificial|\bIA\b|robot/i, "artificial intelligence computer"],
-  [/servidor|datos|nube/i, "data center servers"], [/videojuego|juego/i, "video game computer"],
-  [/empresa|compa[ñn][ií]a|negocio|corporaci/i, "corporate headquarters"], [/econom/i, "city financial district"],
-  [/deuda|pr[eé]stamo|cr[eé]dito/i, "credit card"], [/ahorr/i, "piggy bank coins"], [/oro\b/i, "gold bars"],
-  [/petr[oó]leo|energ[ií]a/i, "oil refinery"], [/casa|vivienda|inmobiliari/i, "houses real estate"],
-  [/trabaj|empleo|sueldo/i, "office workers"], [/gobierno|estado|ley/i, "government building"],
-  [/salud|m[eé]dic|hospital/i, "hospital doctors"], [/escuela|estudi|universidad|aprend/i, "university students"],
-  [/tecnolog|software|digital/i, "technology"], [/cripto|bitcoin/i, "bitcoin"], [/guerra/i, "war history photograph"],
+// [rótulo, palabras del guion (sin tildes), búsquedas concretas, términos que la foto DEBE tener, ¿combinar con la marca?]
+const TEMAS = [
+  ["préstamo", /\b(prestamos?|creditos?|hipotecas?|financiacion|prestan?)\b/, ["bank loan application", "loan agreement signing", "mortgage contract", "bank counter customer"], "loan|mortgage|credit|bank|prestamo"],
+  ["deuda", /\b(deudas?|debe[ns]?|cuotas?|tarjetas?|morosidad)\b/, ["credit card payment", "unpaid bills debt", "credit cards"], "debt|bill|credit card|invoice"],
+  ["interés", /\b(interes|intereses|tasas?)\b/, ["bank interest rates", "calculator financial documents"], "interest|rate|bank|calculator"],
+  ["inflación", /\b(inflacion|precios?|encarece\w*|poder adquisitivo|cuesta mas|mas caro\w*)\b/, ["supermarket price tags", "grocery store prices", "supermarket shopping cart", "inflation banknotes"], "price|supermarket|grocery|inflation"],
+  ["inversiones", /\b(invertir|invierte\w*|inversion\w*|inversor\w*|acciones|accion|bolsa|bursatil\w*|cotiza\w*|dividendos?|mercados?)\b/, ["stock market chart", "stock exchange traders", "stock ticker board", "investor analyzing charts"], "stock|exchange|trading|trader|market chart|investor|ticker|nasdaq"],
+  ["crisis", /\b(crisis|crac\w*|derrumbe|desplom\w+|quiebra\w*|recesion|burbuja)\b/, ["stock market crash", "great depression bank run", "financial crisis protest"], "crash|crisis|depression|bank run|bankrupt|recession"],
+  ["vivienda", /\b(casas?|viviendas?|departamentos?|inmueble\w*|inmobiliari\w+|alquiler\w*|propiedad(es)?)\b/, ["house for sale sign", "residential houses", "apartment building", "house keys handover"], "house|home|apartment|residential|real estate|property"],
+  ["banco", /\b(bancos?|bancari\w+|cajeros?|transferencias?|transaccion\w*)\b/, ["bank building", "ATM cash machine", "bank branch interior"], "bank|atm|cash machine"],
+  ["ahorro", /\b(ahorr\w+|alcancia)\b/, ["piggy bank coins", "saving money jar"], "piggy|saving|coin|jar"],
+  ["dinero", /\b(dinero|plata|billetes?|dolar(es)?|pesos?|euros?|millones|millonari\w+|fortuna|riqueza)\b/, ["banknotes cash", "dollar bills", "counting money hands"], "money|banknote|dollar|cash|currency|coin"],
+  ["impuestos", /\b(impuestos?|fisco|tributo\w*)\b/, ["tax forms calculator", "tax return document"], "tax"],
+  ["salario", /\b(sueldos?|salarios?|empleos?|empleados?|trabaj\w+|desempleo)\b/, ["office workers computers", "employees at work", "job interview"], "worker|employee|office|job|labor", true],
+  ["chips", /\b(chips?|procesador\w*|semiconductor\w*|gpu|placas? de video)\b/, ["graphics card", "microchip processor", "semiconductor wafer"], "chip|processor|gpu|graphics|semiconductor|wafer", true],
+  ["inteligencia artificial", /\b(inteligencia artificial|ia|robots?|algoritmos?|chatbots?)\b/, ["artificial intelligence computer", "humanoid robot", "neural network server"], "artificial intelligence|robot|neural|machine learning", true],
+  ["centros de datos", /\b(servidor\w*|centros? de datos|la nube)\b/, ["data center servers", "server racks"], "server|data cent", true],
+  ["videojuegos", /\b(videojuegos?|juegos?|gamers?|consolas?)\b/, ["video game player computer", "gaming computer setup"], "game|gaming|console", true],
+  ["fábrica", /\b(fabrica\w*|industria\w*|produccion|produce\w*|manufactur\w+)\b/, ["factory production line", "industrial assembly workers"], "factory|production|assembly|industr|manufactur", true],
+  ["empresa", /\b(empresas?|compania\w*|negocios?|corporacion\w*|oficinas?|socios?|fundad\w+|fundo)\b/, ["corporate headquarters building", "business team meeting office"], "office|headquarters|meeting|company|business|corporat", true],
+  ["clientes", /\b(clientes?|consumidor\w*|ventas?|vende\w*|compras?|tienda\w*)\b/, ["customers shopping store", "retail store checkout"], "customer|shopping|store|retail|shop", true],
+  ["oro", /\boro\b/, ["gold bars bullion", "gold coins"], "gold|bullion"],
+  ["petróleo y energía", /\b(petroleo|energia|nafta|gas|electricidad)\b/, ["oil refinery", "oil pump jack", "power plant"], "oil|refinery|energy|power|gas|petrol"],
+  ["criptomonedas", /\b(cripto\w*|bitcoin|blockchain)\b/, ["bitcoin coin", "cryptocurrency mining"], "bitcoin|crypto|blockchain"],
+  ["gobierno", /\b(gobiernos?|estado|leyes|ley|congreso|presidente|regulacion\w*)\b/, ["government building parliament", "congress chamber"], "government|parliament|congress|capitol|president"],
+  ["economía", /\b(economia|economic\w+|pbi)\b/, ["city financial district", "economic chart graph"], "financial district|econom|skyline|chart"],
+  ["internet y tecnología", /\b(internet|celular\w*|telefonos?|aplicacion\w*|software|tecnolog\w+|computadora\w*|digital\w*)\b/, ["smartphone in hand", "laptop computer work"], "smartphone|phone|laptop|computer|software|internet", true],
+  ["salud", /\b(salud|medic\w+|hospital\w*|enfermedad\w*)\b/, ["hospital doctors", "doctor with patient"], "hospital|doctor|medical|patient|health"],
+  ["educación", /\b(escuelas?|estudi\w+|universidad\w*|aprend\w+|educacion)\b/, ["university students classroom", "person studying books"], "student|school|university|classroom|study"],
+  ["autos", /\b(autos?|vehiculos?|automovil\w*)\b/, ["car factory assembly", "cars traffic"], "car|vehicle|automobile", true],
+  ["comercio mundial", /\b(exporta\w*|importa\w*|comercio|barcos?|aduana\w*)\b/, ["container ship port", "cargo containers"], "container|cargo|ship|port"],
+  ["guerra", /\bguerras?\b/, ["war history photograph", "soldiers historical"], "war|soldier|army"],
 ];
+const sin = s => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 const VACIAS = new Set(("el la los las un una unos unas y o pero porque que de del en a al con sin por para como cuando donde si no sí es son fue era " +
   "su sus tu tus mi se lo le les me te nos más muy ya hoy este esta estos estas ese esa eso esto hay ser estar tiene además entonces así cada todo " +
   "toda todos cómo qué cuál quién cuánto nunca siempre también mientras aunque sobre entre hasta desde imaginá mirá sabías seguime después antes").split(" "));
@@ -47,20 +68,68 @@ function entidades(texto) {
   }
   return res;
 }
+const terminos = e => sin(e).split(/\s+/).filter(w => w.length > 2 && !["del", "las", "los"].includes(w));
+function armar(ent, t, tema) {
+  const b = [];
+  if (ent) {
+    if (t) b.push({ q: `${ent} ${t[2][0]}`, todas: terminos(ent) });
+    b.push({ q: ent, todas: terminos(ent) });
+  }
+  if (t) {
+    if (!ent && t[4] && tema) b.push({ q: `${tema} ${t[2][0]}`, todas: terminos(tema) });
+    t[2].forEach(q => b.push({ q, alguna: t[3] }));
+  }
+  return b;
+}
+// corta cada escena donde cambia el tema, para que la imagen cambie cuando cambia lo que se dice
+function segmentar(texto, tema, previo) {
+  const ws = palabras(texto), limpias = ws.map(w => sin(w).replace(/[^a-z0-9]/g, "")), linea = limpias.join(" ");
+  const posicion = i => linea.slice(0, i).split(" ").length - 1, golpes = [];
+  for (const t of TEMAS) for (const m of linea.matchAll(new RegExp(t[1].source, "g"))) golpes.push({ i: posicion(m.index), t });
+  for (const ent of new Set(entidades(texto))) {
+    const i = limpias.indexOf(sin(ent).split(/\s+/)[0].replace(/[^a-z0-9]/g, ""));
+    if (i >= 0) golpes.push({ i, ent });
+  }
+  golpes.sort((a, b) => a.i - b.i || (a.ent ? -1 : 1));
+  const grupos = [];
+  for (const g of golpes) {
+    const u = grupos.at(-1);
+    if (u && g.i - u.ultimo <= 2 && !(u.t && g.t && u.t !== g.t)) { u.t ||= g.t; u.ent ||= g.ent; u.ultimo = g.i; continue; }
+    if (u && !g.ent && g.t === u.t) continue;
+    grupos.push({ i: g.i, ultimo: g.i, t: g.t, ent: g.ent });
+  }
+  const res = grupos.map((g, n) => {
+    let desde = n ? g.i : 0;
+    while (n && desde > grupos[n - 1].ultimo + 1 && g.i - desde < 2 && VACIAS.has(ws[desde - 1].toLowerCase())) desde--;
+    return { desde, rotulo: [g.ent, g.t?.[0]].filter(Boolean).join(" · "), busquedas: armar(g.ent, g.t, tema), fotos: [] };
+  });
+  if (res.length) return res;
+  // sin concepto nuevo: se sigue con lo que se venía contando
+  if (previo) return [{ desde: 0, rotulo: previo.rotulo, busquedas: previo.busquedas, fotos: [] }];
+  if (tema) return [{ desde: 0, rotulo: tema, busquedas: armar(tema), fotos: [] }];
+  const clave = (sin(texto).match(/[a-z]{5,}/g) || []).filter(w => !VACIAS.has(w)).sort((a, b) => b.length - a.length)[0] || "documentary";
+  return [{ desde: 0, rotulo: clave, busquedas: [{ q: clave, alguna: clave }], fotos: [] }];
+}
 Motor.analizar = guion => {
-  const todas = entidades(guion), cuenta = {};
-  todas.forEach(e => cuenta[e] = (cuenta[e] || 0) + 1);
+  const cuenta = {};
+  entidades(guion).forEach(e => cuenta[e] = (cuenta[e] || 0) + 1);
   const temas = Object.keys(cuenta).sort((a, b) => cuenta[b] - cuenta[a]), tema = temas[0] || "";
+  let previo = null;
   const escenas = dividir(guion).map(texto => {
-    const ent = entidades(texto)[0] || "";
-    const concepto = CONCEPTOS.find(([r]) => r.test(texto))?.[1] || "";
-    const claves = (texto.toLowerCase().match(/\p{L}{5,}/gu) || []).filter(w => !VACIAS.has(w)).sort((a, b) => b.length - a.length)[0] || "";
-    // primero lo nombrado; si la escena no nombra a nadie, se mantiene el tema principal
-    const busquedas = [ent, ent && concepto && `${ent} ${concepto}`, !ent && tema && concepto && `${tema} ${concepto}`, tema, concepto, claves];
-    return { texto, busquedas: [...new Set(busquedas.filter(Boolean))], fotos: [] };
+    const partes = segmentar(texto, tema, previo); previo = partes.at(-1);
+    return { texto, partes };
   });
   return { temas, escenas };
 };
+// mismo reparto del tiempo para subtítulos e imágenes
+const pesos = ws => ws.map(w => w.length + 2 + (/[.,;:?!]$/.test(w) ? 4 : 0));
+Motor.fraccion = (texto, palabra) => { const p = pesos(palabras(texto)), suma = a => a.reduce((x, y) => x + y, 0); return suma(p.slice(0, palabra)) / suma(p); };
+// deja solo las fotos que muestran lo pedido, las mejores primero
+Motor.elegir = (fotos, b) => fotos.map(f => {
+  const t = sin(f.texto || "");
+  const sirve = b.todas ? b.todas.every(w => t.includes(w)) : new RegExp(`\\b(${b.alguna})`).test(t);
+  return { f, puntos: sirve ? 1 + sin(b.q).split(" ").filter(w => t.includes(w)).length : 0 };
+}).filter(x => x.puntos).sort((a, b) => b.puntos - a.puntos).map(x => x.f);
 Motor.estimar = guion => palabras(guion).length / PPS;
 Motor.sugerencias = (guion, dur) => {
   const a = [], e = dividir(guion), est = Motor.estimar(guion);
@@ -76,9 +145,18 @@ Motor.sugerencias = (guion, dur) => {
 // ---------- Voz: Piper (código abierto) en el navegador ----------
 const HF = "https://huggingface.co/rhasspy/piper-voices/resolve/main/es/";
 Motor.VOCES = {
-  daniela: ["Daniela · argentina, femenina (~110 MB)", "es_AR/daniela/high/es_AR-daniela-high"],
-  ald: ["Ald · mexicana, masculina (~60 MB)", "es_MX/ald/medium/es_MX-ald-medium"],
-  claude: ["Claude · mexicana, femenina (~60 MB)", "es_MX/claude/high/es_MX-claude-high"],
+  ald: ["Ald · hombre, México (~60 MB)", "es_MX/ald/medium/es_MX-ald-medium"],
+  dave: ["Dave · hombre, España (~60 MB)", "es_ES/davefx/medium/es_ES-davefx-medium"],
+  sharvard: ["Sharvard · hombre, España (~75 MB)", "es_ES/sharvard/medium/es_ES-sharvard-medium", 0],
+  daniela: ["Daniela · mujer, Argentina (~110 MB)", "es_AR/daniela/high/es_AR-daniela-high"],
+};
+// ecualización de narrador: más cuerpo en graves, claridad y volumen parejo
+Motor.cadena = (ac, destino) => {
+  const filtro = (type, frequency, gain) => { const f = ac.createBiquadFilter(); f.type = type; f.frequency.value = frequency; f.gain.value = gain; return f; };
+  const graves = filtro("lowshelf", 180, 4), claridad = filtro("peaking", 3000, 2), comp = ac.createDynamicsCompressor();
+  comp.threshold.value = -20; comp.ratio.value = 3;
+  graves.connect(claridad).connect(comp).connect(destino);
+  return graves;
 };
 const ORT = "https://cdnjs.cloudflare.com/ajax/libs/onnxruntime-web/1.18.0/";
 const PIPER = "https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize";
@@ -121,12 +199,12 @@ async function fonemas(texto, idioma) {
 }
 // devuelve {datos: Float32Array, hz}
 Motor.voz = async (texto, id, velocidad, aviso) => {
-  const v = await cargarVoz(id, aviso), ids = await fonemas(texto.trim(), v.cfg.espeak.voice), inf = v.cfg.inference;
+  const v = await cargarVoz(id, aviso), ids = await fonemas(texto.trim(), "es-419"), inf = v.cfg.inference;
   const feeds = {
     input: new ort.Tensor("int64", ids, [1, ids.length]), input_lengths: new ort.Tensor("int64", [ids.length]),
     scales: new ort.Tensor("float32", [inf.noise_scale, inf.length_scale / velocidad, inf.noise_w]),
   };
-  if (Object.keys(v.cfg.speaker_id_map || {}).length) feeds.sid = new ort.Tensor("int64", [0]);
+  if (Object.keys(v.cfg.speaker_id_map || {}).length) feeds.sid = new ort.Tensor("int64", [Motor.VOCES[id][2] || 0]);
   const { output } = await v.sesion.run(feeds);
   return { datos: Float32Array.from(output.data), hz: v.cfg.audio.sample_rate };
 };
@@ -140,7 +218,7 @@ async function commons(q) {
   const d = await (await fetch("https://commons.wikimedia.org/w/api.php?" + p)).json();
   return Object.values(d.query?.pages || {}).sort((a, b) => a.index - b.index)
     .filter(x => !MALAS.test(x.title) && x.imageinfo[0].width >= 900 && x.imageinfo[0].height >= 600)
-    .map(x => { const i = x.imageinfo[0], m = i.extmetadata || {}; return { id: "w" + x.pageid, url: i.thumburl, mini: i.thumburl,
+    .map(x => { const i = x.imageinfo[0], m = i.extmetadata || {}; return { id: "w" + x.pageid, url: i.thumburl, mini: i.thumburl, texto: [x.title, m.ObjectName?.value, limpio(m.ImageDescription?.value), m.Categories?.value].join(" "),
       credito: `${limpio(m.Artist?.value) || "autor desconocido"} (${m.LicenseShortName?.value || "ver licencia"}) · ${i.descriptionurl}` }; });
 }
 async function openverse(q) {
@@ -148,7 +226,7 @@ async function openverse(q) {
   const r = await fetch("https://api.openverse.org/v1/images/?" + p);
   if (!r.ok) return [];
   return (await r.json()).results.filter(x => x.width >= 900 && !MALAS.test(x.title || "")).map(x => (
-    { id: "o" + x.id, url: x.url, mini: x.thumbnail, credito: `${x.creator || "autor desconocido"} (CC ${x.license}) · ${x.foreign_landing_url}` }));
+    { id: "o" + x.id, url: x.url, mini: x.thumbnail, texto: [x.title, ...(x.tags || []).map(t => t.name)].join(" "), credito: `${x.creator || "autor desconocido"} (CC ${x.license}) · ${x.foreign_landing_url}` }));
 }
 Motor.buscar = async q => {
   const r = await Promise.allSettled([commons(q), openverse(q)]);
@@ -197,9 +275,9 @@ function foto(g, img, p, n, alfa, dx) {
   g.drawImage(img, (W - w) * paneo, (H - h) / 2, w, h); g.restore();
 }
 function subtitulo(g, escena, t, color) {
-  const ws = palabras(escena.texto), pesos = ws.map(w => w.length + 2 + (/[.,;:?!]$/.test(w) ? 4 : 0)), total = pesos.reduce((a, b) => a + b, 0);
+  const ws = palabras(escena.texto), ps = pesos(ws), total = ps.reduce((a, b) => a + b, 0);
   let x = Math.max(0, Math.min(0.999, t / escena.hablado)) * total, k = 0;
-  while (k < ws.length - 1 && x >= pesos[k]) x -= pesos[k++];
+  while (k < ws.length - 1 && x >= ps[k]) x -= ps[k++];
   const ini = k - k % 3, grupo = ws.slice(ini, ini + 3);
   g.font = "800 84px -apple-system, system-ui, sans-serif"; g.lineJoin = "round"; g.lineWidth = 14; g.strokeStyle = "#0b0b0b"; g.textBaseline = "alphabetic"; g.textAlign = "left";
   const lineas = [[]]; let ancho = 0;
@@ -235,9 +313,10 @@ Motor.dibujar = (g, plan, t, estilo) => {
 Motor.grabar = async ({ canvas, ac, plan, voces, musica, estilo, avance }) => {
   if (!window.MediaRecorder || !canvas.captureStream) throw new Error("Este navegador no puede grabar video. Actualizá iOS y usá Safari.");
   const g = canvas.getContext("2d"), dest = ac.createMediaStreamDestination(), fuentes = [];
-  const sonar = (buf, cuando, vol, rate = 1, loop = false) => {
+  const narrador = Motor.cadena(ac, dest);
+  const sonar = (buf, cuando, vol, rate = 1, loop = false, salida = dest) => {
     const n = ac.createBufferSource(), gn = ac.createGain(); n.buffer = buf; n.playbackRate.value = rate; n.loop = loop; gn.gain.value = vol;
-    n.connect(gn).connect(dest); n.start(cuando); fuentes.push(n);
+    n.connect(gn).connect(salida); n.start(cuando); fuentes.push(n);
   };
   const soplo = ac.createBuffer(1, Math.round(ac.sampleRate * 0.25), ac.sampleRate), d = soplo.getChannelData(0);
   let suave = 0; for (let i = 0; i < d.length; i++) { suave += 0.12 * (Math.random() * 2 - 1 - suave); d[i] = suave * Math.sin(Math.PI * i / d.length); }
@@ -254,7 +333,7 @@ Motor.grabar = async ({ canvas, ac, plan, voces, musica, estilo, avance }) => {
   try {
     rec.start(1000);
     const t0 = ac.currentTime + 0.05;
-    plan.escenas.forEach((e, i) => { sonar(voces[i], t0 + e.ini, 1, e.tono); if (i) sonar(soplo, t0 + e.ini - 0.12, 0.25); });
+    plan.escenas.forEach((e, i) => { sonar(voces[i], t0 + e.ini, 1, e.tono, false, narrador); if (i) sonar(soplo, t0 + e.ini - 0.12, 0.25); });
     if (musica) sonar(musica, t0, 0.22, 1, true);
     await new Promise(ok => (function paso() {
       const t = ac.currentTime - t0;
